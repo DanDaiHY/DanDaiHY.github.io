@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dan Dai | Aston University</title>
+<meta name="description" content="Dan Dai, Lecturer in Computer Science at Aston University. AI-enabled digital twins for manufacturing: physics-informed 3D generation and defect prediction, root cause analysis, and industrial world models for robot learning.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+
+<script>
+/* =====================================================================
+   SITE SETTINGS: the only part you normally need to edit.
+   - draft: true shows the draft bar, "Sample" tags and the
+     "preview your own files" buttons. Set to false before publishing.
+   - Replace each file in assets/ with your own (same name), or change
+     the path here. Remove `sample: true` once a file is yours.
+   - up: "z" or "y", whichever axis points up in your 3D file.
+   - objects: the tabs of the Single object demo, each with its own video, 3D model and credit,
+     and optionally its method, size, evaluation metrics and a note. color: "scalar" opens the 3D view in that colouring.
+   - upVector: [x, y, z], the direction that points up in the 3D file, when it is neither y nor z.
+   - zoom: optional, above 1 starts the 3D view closer to the model.
+   - scalar.categories: [label, value, colour] for per-point labels (colour null keeps the point's own colour).
+   - scenes: the tabs of the Full scene demo, each with a caption, video and 3D model.
+   - rate: optional playback speed for a video, e.g. 0.5 for half speed.
+   - scalar: optional per-point value stored in the PLY (e.g. a CloudCompare distance);
+     adds a colour mode with a legend. color: "scalar" makes it the starting view.
+   - format: optional ("ply", "pcd", "xyz", "glb") when the file name has no usual extension.
+   ===================================================================== */
+window.SITE = {
+  draft: false,
+  media: {
+    defectInput:  { src: "assets/video/defect-input.mp4",  rate: 0.5 },
+    defectOutput: { src: "assets/video/defect-output.mp4", rate: 0.5 }
+  },
+  // Single object demo: one tab per object. Leave out video or model to show "coming soon".
+  objects: [
+    { label: "Car door",
+      method: "3D Gaussian Splatting (3DGS)",
+      credit: "In collaboration with Duc Nguyen, Prof Pasquale Franciosa and Prof Dariusz Ceglarek.",
+      video: { src: "assets/video/object-drone.mp4", label: "Drone video" },
+      model: { src: "assets/3d/car-door-drone.ply", label: "Generated point cloud", up: "y", view: [0.55, 0.3, -1], color: "scalar",
+               scalar: { field: "scalar_C2C_absolute_distances", label: "Deviation", legend: "Distance to reference model", unit: "mm" } },
+      // Shown under the 3D view. Symbols may use <i> and <sub>.
+      size: [["Width", "1330 mm"], ["Height", "1470 mm"], ["Thickness", "280 mm"]],
+      metricsTitle: "Accuracy against the reference model",
+      metricsNote: "C2C: cloud-to-cloud distance from the generated point cloud to the reference model.",
+      metrics: [
+        ["Mean C2C distance", "<i>μ</i><sub>C2C</sub>", "22.32 mm"],
+        ["Standard deviation", "<i>σ</i><sub>C2C</sub>", "14.70 mm"],
+        ["Maximum distance (approx.)", "<i>d</i><sub>max</sub>", "105 mm"],
+        ["Dominant deviation range", "", "10–30 mm"],
+        ["Relative error", "RE", "1.11%"]
+      ] },
+    { label: "Car model",
+      method: "Recon3D",
+      credit: "In collaboration with Prof Yuchun Xu, Aston University.",
+      video: { src: "assets/video/car-model-phone.mp4", label: "Phone video" },
+      model: { src: "assets/3d/car-model.ply", label: "Generated point cloud, sides completed",
+               upVector: [0.7961, 0.086, -0.5991], view: [0.872, 0.469, 0.137], zoom: 1.5,
+               scalar: { field: "completed", label: "Completion",
+                         categories: [["Generated from video", 0, null], ["Completed", 1, "#F0B400"]] } },
+      notesTitle: "Shape completion",
+      notes: "The point cloud generated from the phone video was missing parts of the car’s sides. We completed these missing side surfaces after 3D generation. Choose Completion under the 3D view to see which points were added." },
+    { label: "Product" }
+  ],
+  // Full scene demo: one tab per scene. The video plays in the corner of the 3D view.
+  scenes: [
+    // Add scenes here, e.g.
+    // { label: "Workshop", caption: "Generated 3D scene",
+    //   video: { src: "assets/video/workshop.mp4", label: "Phone video" },
+    //   model: { src: "assets/3d/workshop.ply", up: "z" } }
+  ]
+};
+</script>
+
+<style>
+:root {
+  /* Layout: paper-white pages for reading; one dark 'lab' band holds the interactive demos. */
+  color-scheme: light;
+  --paper: #F1F2EF;
+  --ink: #1A1E22;
+  --steel: #56616A;
+  --rule: #C9CFD2;
+  --stage: #1B252D;
+  --pane: #121A20;
+  --stage-line: #33414C;
+  --stage-ink: #D5DCE1;
+  --stage-bright: #EEF2F4;
+  --stage-dim: #95A3AE;
+  --signal: #F0B400;
+  --wrap: 1240px;
+  --pad: clamp(20px, 4.5vw, 56px);
+  --sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 76px; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 400 17px/1.62 var(--sans); font-kerning: normal;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+h1, h2, h3, h4, p, ul, dl, dd, figure { margin: 0; }
+h1, h2, h3, h4 { text-wrap: balance; }
+ul { padding: 0; list-style: none; }
+video, canvas { display: block; max-width: 100%; }
+.wrap { max-width: var(--wrap); margin-inline: auto; padding-inline: var(--pad); }
+a {
+  color: inherit; text-decoration: underline; text-decoration-thickness: 1px;
+  text-underline-offset: .22em; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+a:hover { text-decoration-color: var(--signal); text-decoration-thickness: 3px; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .9em; }
+
+/* Draft-only furniture ------------------------------------------------ */
+.draftbar, [data-draft] { display: none !important; }
+.is-draft .draftbar { display: block !important; }
+.is-draft [data-draft] { display: flex !important; }
+.draftbar { background: var(--ink); color: #E6EAED; font-size: 14px; line-height: 1.4; }
+.draftbar .wrap { display: flex; gap: 12px; align-items: center; padding-block: 9px; }
+.draftbar .wrap::before { content: ""; width: 10px; height: 10px; background: var(--signal); flex: none; }
+.is-draft .todo { background: rgba(240, 180, 0, .16); box-shadow: inset 0 -1px 0 var(--signal); padding-inline: 3px; }
+
+/* Navigation ------------------------------------------------------------ */
+.topnav {
+  position: sticky; top: 0; z-index: 30;
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  backdrop-filter: saturate(1.2) blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid transparent; transition: border-color .2s;
+}
+.topnav.is-stuck { border-bottom-color: var(--rule); }
+.topnav-inner { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 24px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.brand { display: flex; align-items: baseline; gap: 8px; margin: 0; white-space: nowrap; }
+.brand-mail { font-size: 15px; color: var(--steel); text-decoration: none; }
+.brand-mail:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--signal); }
+@media (max-width: 860px) { .brand-mail { display: none; } }
+.wordmark { font-weight: 720; font-stretch: 125%; font-size: 18px; letter-spacing: -.01em; text-decoration: none; }
+.navlinks { display: flex; gap: clamp(14px, 2.6vw, 30px); font-size: 15px; }
+.navlinks a { text-decoration: none; padding-block: 6px; border-bottom: 2px solid transparent; }
+.navlinks a:hover, .navlinks a[aria-current="true"] { border-bottom-color: var(--signal); }
+@media (max-width: 480px) { .brand { display: none; } .topnav-inner { justify-content: flex-start; } .navlinks { font-size: 14px; } }
+
+/* Hero -------------------------------------------------------------------- */
+.hero {
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: clamp(24px, 4vw, 64px); align-items: center;
+  padding-block: clamp(40px, 6vw, 88px) clamp(56px, 8vw, 112px);
+}
+.role { color: var(--steel); line-height: 1.5; margin-bottom: 24px; }
+.role strong { color: var(--ink); font-weight: 600; }
+.lede { font-size: clamp(20px, 1.75vw, 24px); line-height: 1.45; letter-spacing: -.005em; max-width: 30em; margin-bottom: 32px; text-wrap: pretty; }
+.profiles { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 15px; }
+.hero-canvas { width: 100%; aspect-ratio: 1 / 1; max-height: 640px; cursor: grab; }
+.hero-canvas:active { cursor: grabbing; }
+.hero-figure figcaption { display: flex; gap: 10px; align-items: baseline; font-size: 14px; color: var(--steel); max-width: 38em; margin-top: 4px; }
+.key { width: 10px; height: 10px; background: var(--signal); flex: none; transform: translateY(1px); }
+@media (max-width: 860px) {
+  .hero { grid-template-columns: 1fr; }
+  .hero-canvas { aspect-ratio: 5 / 4; }
+}
+
+/* Sections ---------------------------------------------------------------- */
+.section { padding-block: clamp(64px, 9vw, 128px); }
+.section-head { margin-bottom: clamp(32px, 4vw, 56px); max-width: 46em; }
+.section-head h2 {
+  font-size: clamp(32px, 3.6vw, 46px); font-weight: 680; font-stretch: 112%;
+  line-height: 1.05; letter-spacing: -.015em; margin-bottom: 16px;
+}
+.section-intro { color: var(--steel); font-size: 18px; max-width: 40em; }
+
+/* Research ------------------------------------------------------------- */
+.strands { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.strand { border-top: 2px solid var(--ink); padding: 18px 24px 0 0; }
+.strand + .strand { padding-left: 24px; border-left: 1px solid var(--rule); }
+.strand h3 { font-size: 21px; font-weight: 650; font-stretch: 108%; line-height: 1.2; margin-bottom: 10px; }
+.strand p { color: var(--steel); font-size: 16px; line-height: 1.55; margin-bottom: 14px; }
+.strand a { font-size: 15px; }
+@media (max-width: 920px) {
+  .strands { grid-template-columns: 1fr 1fr; row-gap: 36px; }
+  .strand:nth-child(3) { border-left: 0; padding-left: 0; }
+}
+@media (max-width: 560px) {
+  .strands { grid-template-columns: 1fr; }
+  .strand + .strand { border-left: 0; padding-left: 0; }
+}
+
+/* Demos ----------------------------------------------------------------- */
+.demos { background: var(--stage); color: var(--stage-ink); color-scheme: dark; }
+.demos .section-head h2 { color: var(--stage-bright); }
+.demos .section-intro, .demo-head p { color: var(--stage-dim); }
+.demos :focus-visible { outline-color: var(--stage-bright); }
+.demo + .demo { margin-top: clamp(72px, 9vw, 120px); padding-top: clamp(40px, 5vw, 64px); border-top: 1px solid var(--stage-line); }
+.demo-head {
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 12px 48px; align-items: baseline; margin-bottom: 28px;
+}
+.demo-head h3 { font-size: clamp(24px, 2.4vw, 31px); font-weight: 650; font-stretch: 110%; line-height: 1.15; color: var(--stage-bright); }
+.demo-head p { max-width: 38em; }
+.credit { padding-left: 12px; border-left: 2px solid var(--signal); font-size: 15px; color: var(--stage-ink); max-width: 46em; }
+.demo-head .credit { margin-top: 12px; }
+.case-credit { margin: -4px 0 16px; }
+.obj-tabs { display: flex; flex-wrap: wrap; gap: 0 28px; margin-bottom: 18px; border-bottom: 1px solid var(--stage-line); }
+.obj-tabs[hidden] { display: none; }
+.obj-tab {
+  font: inherit; font-size: 15px; color: var(--stage-dim); background: none; border: 0;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 8px 0; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.obj-tab:hover { color: var(--stage-bright); }
+.obj-tab[aria-selected="true"] { color: var(--stage-bright); border-bottom-color: var(--signal); }
+.obj-tab .soon { font-size: 12px; line-height: 1; padding: 3px 6px; border: 1px solid var(--stage-line); border-radius: 2px; color: var(--stage-dim); }
+.viewer-canvas .empty { z-index: 4; }
+.case[data-layout="pair"] .pane-video .empty { bottom: auto; width: 100%; aspect-ratio: var(--ar, 16 / 9); }
+.viewer-tools.is-idle { opacity: .35; pointer-events: none; }
+.obj-metrics { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 20px 48px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--stage-line); }
+.obj-metrics[hidden] { display: none; }
+.obj-metrics h5 { margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--stage-dim); }
+.obj-metrics table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.obj-metrics th, .obj-metrics td { text-align: left; padding: 7px 16px 7px 0; border-bottom: 1px solid var(--stage-line); vertical-align: baseline; }
+.obj-metrics thead th { font-size: 13px; font-weight: 500; color: var(--stage-dim); }
+.obj-metrics tbody th { font-weight: 400; color: var(--stage-dim); }
+.obj-metrics td { color: var(--stage-bright); }
+.obj-metrics td:last-child, .obj-metrics thead th:last-child { text-align: right; padding-right: 0; white-space: nowrap; }
+.obj-metrics .sym { color: var(--stage-ink); font-family: "Times New Roman", Times, serif; font-size: 16px; }
+.obj-note p { max-width: 44em; font-size: 15px; line-height: 1.6; color: var(--stage-ink); }
+.obj-metrics .obj-note:only-child { grid-column: 1 / -1; }
+.obj-metrics .note { margin-top: 10px; font-size: 13px; color: var(--stage-dim); }
+@media (max-width: 760px) { .obj-metrics { grid-template-columns: 1fr; } }
+
+/* Stage layout (Full scene): one large 3D view, the capture video floats in its corner. */
+.stage-head { display: flex; align-items: center; gap: 8px; padding: 11px 14px; border-bottom: 1px solid var(--stage-line); font-size: 15px; font-weight: 600; color: var(--stage-bright); }
+.stage-head .sample { font-weight: 400; font-size: 13px; padding: 4px 8px; color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); display: none; }
+.is-draft .stage-head .sample { display: inline-block; }
+.stage-head .sample[hidden] { display: none !important; }
+.stage-body { position: relative; aspect-ratio: 16 / 9; container-type: size; }
+.stage-body .viewer-canvas { position: absolute; inset: 0; aspect-ratio: auto; }
+.pip {
+  position: absolute; top: 14px; left: 14px; z-index: 6; overflow: hidden;
+  width: min(36cqw, calc(58cqh * var(--pip-ar, 1.7778)));
+  border-radius: 8px; background: #000;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .14);
+}
+.pip[hidden], .pip.is-collapsed { display: none; }
+.stage .pip video { display: block; width: 100%; height: auto; aspect-ratio: var(--pip-ar, 16 / 9); object-fit: cover; background: #000; }
+.pip-label { position: absolute; left: 8px; bottom: 8px; font-size: 12px; line-height: 1; padding: 5px 7px; background: rgba(18, 26, 32, .82); color: var(--stage-ink); pointer-events: none; }
+.pip-hide {
+  position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: rgba(18, 26, 32, .82); color: var(--stage-ink); cursor: pointer;
+}
+.pip-hide svg { width: 11px; height: 11px; }
+.pip-show { position: absolute; top: 14px; left: 14px; z-index: 6; background: rgba(18, 26, 32, .82); }
+.pip-show[hidden] { display: none; }
+.stage-tools { border-top: 0; padding: 14px 0 0; gap: 10px; }
+.viewer:fullscreen .stage-body { flex: 1; aspect-ratio: auto; }
+@media (max-width: 860px) {
+  .stage-body { aspect-ratio: auto; container-type: normal; }
+  .stage-body .viewer-canvas { position: relative; inset: auto; aspect-ratio: 1 / 1; max-height: 78vh; }
+  .pip { position: relative; top: auto; left: auto; width: auto; border-radius: 0; box-shadow: none; border-bottom: 1px solid var(--stage-line); }
+  .pip.is-collapsed { display: block; }
+  .stage .pip video { max-height: 60vh; object-fit: contain; }
+  .pip-hide, .pip-show { display: none !important; }
+}
+@media (max-width: 860px) { .demo-head { grid-template-columns: 1fr; } }
+
+.pane { position: relative; background: var(--pane); overflow: hidden; }
+.pane video { width: 100%; height: auto; aspect-ratio: var(--ar, 16 / 9); object-fit: contain; background: var(--pane); }
+.tag { position: absolute; top: 12px; left: 12px; z-index: 4; display: flex; gap: 6px; font-size: 13px; line-height: 1; pointer-events: none; }
+.tag span { background: rgba(18, 26, 32, .84); color: var(--stage-ink); padding: 6px 9px; }
+.tag .sample { display: none; background: rgba(18, 26, 32, .84); color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); }
+.is-draft .tag .sample { display: inline-block; }
+.tag .sample[hidden] { display: none !important; }
+.empty {
+  position: absolute; inset: 0; z-index: 3; display: grid; place-items: center;
+  padding: 24px; text-align: center; font-size: 14px; color: var(--stage-dim); background: var(--pane);
+}
+.empty code { color: var(--stage-ink); }
+
+.btn {
+  font: inherit; font-size: 14px; line-height: 1.2; color: var(--stage-ink);
+  background: transparent; border: 1px solid var(--stage-line); border-radius: 2px;
+  padding: 7px 12px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { border-color: var(--stage-dim); }
+.btn[aria-pressed="true"] { background: var(--stage-ink); border-color: var(--stage-ink); color: var(--stage); }
+.seg { display: inline-flex; }
+.seg .btn + .btn { margin-left: -1px; }
+select.btn { padding-right: 8px; background: var(--stage); }
+
+/* Defect compare */
+.compare { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; --split: 50%; }
+.split-range, .divider { display: none; }
+.compare[data-mode="overlay"] { grid-template-columns: 1fr; max-width: min(100%, calc((100vh - 230px) * 16 / 9), 1040px); margin-inline: auto; }
+.compare[data-mode="overlay"] .pane { grid-area: 1 / 1; }
+.compare[data-mode="overlay"] .pane-out { clip-path: inset(0 0 0 var(--split)); }
+.compare .tag, .case[data-layout="pair"] .tag { position: static; padding: 8px 12px; border-top: 1px solid var(--stage-line); }
+.compare .tag span:first-child, .case[data-layout="pair"] .tag span:first-child { background: none; padding: 0; color: var(--stage-dim); }
+.compare[data-mode="overlay"] .pane-out .tag { justify-content: flex-end; }
+.compare[data-mode="overlay"] .split-range {
+  display: block; position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%;
+  margin: 0; opacity: 0; cursor: ew-resize;
+}
+.compare[data-mode="overlay"] .divider {
+  display: block; position: absolute; top: 0; bottom: 0; left: var(--split); z-index: 4;
+  width: 2px; margin-left: -1px; background: var(--signal); pointer-events: none;
+}
+.divider::after {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px;
+  border-radius: 50%; background: var(--signal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M13 11l-5 5 5 5M19 11l5 5-5 5' fill='none' stroke='%231A1E22' stroke-width='2'/%3E%3C/svg%3E") center / 32px no-repeat;
+}
+.compare:has(.split-range:focus-visible) .divider::after { outline: 2px solid var(--stage-bright); outline-offset: 3px; }
+@media (max-width: 700px) { .compare { grid-template-columns: 1fr; } }
+
+.player { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 14px; }
+.play {
+  width: 42px; height: 42px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: var(--signal); color: var(--ink); cursor: pointer;
+}
+.play svg { width: 16px; height: 16px; }
+.scrub { flex: 1 1 200px; min-width: 120px; accent-color: var(--signal); }
+.time { font-size: 14px; color: var(--stage-dim); font-variant-numeric: tabular-nums; min-width: 86px; }
+
+.demo-meta {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 32px;
+  margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--stage-line); font-size: 15px;
+}
+.demo-meta dt { font-size: 13px; color: var(--stage-dim); margin-bottom: 4px; }
+@media (max-width: 700px) { .demo-meta { grid-template-columns: 1fr; } }
+
+/* 3D cases */
+.case + .case { margin-top: clamp(44px, 6vw, 72px); }
+.case-title { font-size: 18px; font-weight: 600; font-stretch: 105%; color: var(--stage-bright); margin-bottom: 14px; }
+.case-grid { display: grid; grid-template-columns: minmax(0, 5fr) 36px minmax(0, 7fr); gap: 10px; align-items: start; }
+.case[data-orient="portrait"] .case-grid { grid-template-columns: minmax(0, 3fr) 36px minmax(0, 8fr); }
+.case-arrow { align-self: center; display: grid; place-items: center; color: var(--stage-dim); }
+.case-arrow svg { width: 28px; height: 14px; }
+
+.viewer-canvas { position: relative; width: 100%; aspect-ratio: 4 / 3; cursor: grab; touch-action: none; }
+.viewer-canvas:active { cursor: grabbing; }
+.viewer-canvas canvas { width: 100% !important; height: 100% !important; }
+.fs { position: absolute; top: 10px; right: 10px; z-index: 5; display: grid; place-items: center; height: 32px; background: rgba(18, 26, 32, .7); }
+.fs svg { width: 14px; height: 14px; }
+.status { position: absolute; bottom: 12px; right: 12px; z-index: 4; font-size: 13px; color: var(--stage-dim); font-variant-numeric: tabular-nums; pointer-events: none; }
+.hint { position: absolute; left: 12px; bottom: 12px; right: 140px; z-index: 4; font-size: 13px; color: var(--stage-dim); pointer-events: none; transition: opacity .5s; }
+.hint.is-hidden { opacity: 0; }
+.viewer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border-top: 1px solid var(--stage-line); }
+.viewer-tools .size { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--stage-dim); margin-inline: 4px; }
+.viewer-tools input[type="range"] { width: 76px; accent-color: var(--signal); }
+.viewer-tools .push { margin-left: auto; }
+.btn-icon { width: 34px; padding: 7px 0; text-align: center; }
+/* Pair layout: video and 3D view the same size, side by side, controls in one bar underneath (as in the defect demo). */
+.case[data-layout="pair"] .case-grid, .case[data-layout="pair"][data-orient] .case-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.case[data-layout="pair"] .viewer-canvas { aspect-ratio: var(--ar, 16 / 9); }
+.case[data-layout="pair"][data-orient="portrait"] .case-grid { grid-template-columns: auto minmax(0, 1fr); }
+.case[data-layout="pair"][data-orient="portrait"] .pane-video video { height: min(64vh, 600px); width: auto; max-width: 100%; }
+.case[data-layout="pair"][data-orient="portrait"] .viewer-canvas { aspect-ratio: auto; height: min(64vh, 600px); }
+.case[data-layout="pair"] .viewer-tools { grid-column: 1 / -1; border-top: 0; padding: 4px 0 0; gap: 10px; }
+.legend { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--stage-dim); font-variant-numeric: tabular-nums; margin-inline: 4px; }
+.legend[hidden] { display: none; }
+.legend-key { display: inline-flex; align-items: center; gap: 6px; }
+.legend-key + .legend-key { margin-left: 8px; }
+.legend-swatch { width: 10px; height: 10px; flex: none; }
+.legend-bar { width: 96px; height: 8px; background: linear-gradient(90deg, #2F5D86, #2E9A8C, #C9D7B0, #F0B400); }
+.viewer:fullscreen { display: flex; flex-direction: column; background: var(--pane); }
+.viewer:fullscreen .viewer-canvas { flex: 1; aspect-ratio: auto; }
+
+@media (max-width: 860px) {
+  .case-grid, .case[data-orient="portrait"] .case-grid { grid-template-columns: 1fr; }
+  .case-arrow { height: 30px; }
+  .case-arrow svg { transform: rotate(90deg); }
+  .case[data-orient="portrait"] .pane-video { width: min(100%, calc(64vh * var(--ar, .5625))); justify-self: center; }
+  .viewer-canvas, .case[data-layout="pair"] .viewer-canvas { aspect-ratio: 1 / 1; max-height: 78vh; }
+  .case[data-layout="pair"] .case-grid, .case[data-layout="pair"][data-orient] .case-grid { grid-template-columns: 1fr; }
+}
+
+
+
+/* Publications page ------------------------------------------------ */
+.view[hidden] { display: none; }
+.pubs-page { min-height: calc(100vh - 64px - 96px); padding-top: clamp(32px, 5vw, 64px); }
+.back { font-size: 15px; margin-bottom: clamp(24px, 4vw, 48px); }
+.page-title { font-size: clamp(48px, 7vw, 96px); font-weight: 760; font-stretch: 125%; line-height: .92; letter-spacing: -.025em; margin-bottom: 20px; }
+.pubs { border-top: 2px solid var(--ink); }
+.pub { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 24px; padding-block: 22px; border-bottom: 1px solid var(--rule); }
+.pub-year { font-weight: 620; font-stretch: 112%; font-variant-numeric: tabular-nums; padding-top: 1px; }
+.pub-title { font-size: 19px; font-weight: 560; line-height: 1.35; max-width: 46em; }
+.pub-title a { text-decoration-color: var(--rule); }
+.pub-authors, .pub-venue { font-size: 15.5px; color: var(--steel); max-width: 52em; }
+.pub-authors { margin-top: 6px; }
+.pub-authors b { color: var(--ink); font-weight: 620; }
+@media (max-width: 560px) { .pub { grid-template-columns: 1fr; gap: 4px; } }
+
+/* Contact ------------------------------------------------------------- */
+.contact-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; border-top: 2px solid var(--ink); padding-top: 22px; }
+.contact-grid h3 { font-size: 14px; font-weight: 500; color: var(--steel); margin-bottom: 6px; }
+.contact-grid ul { display: grid; gap: 2px; }
+.contact-note { margin-top: 44px; font-size: 19px; line-height: 1.5; max-width: 34em; }
+@media (max-width: 760px) { .contact-grid { grid-template-columns: 1fr; gap: 24px; } }
+.footer { padding-block: 28px 40px; font-size: 14px; color: var(--steel); border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+</style>
+</head>
+<body>
+
+<div class="draftbar" role="note">
+  <div class="wrap"><span><strong>Draft.</strong> Media tagged “Sample” is placeholder content. Swap in your files and set <code>draft: false</code> before publishing.</span></div>
+</div>
+
+<nav class="topnav" aria-label="Main">
+  <div class="wrap topnav-inner">
+    <p class="brand"><a class="wordmark" href="#top">Dan Dai</a> <a class="brand-mail" href="mailto:d.dai@aston.ac.uk">(d.dai@aston.ac.uk)</a></p>
+    <ul class="navlinks">
+      <li><a href="#research">Research</a></li>
+      <li><a href="#demos">Demos</a></li>
+      <li><a href="#publications">Publications</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main class="view" data-view="home">
+  <header class="hero wrap" id="top">
+    <div class="hero-text">
+      <h1 class="visually-hidden">Dan Dai</h1>
+      <p class="role"><strong>Lecturer in Computer Science</strong><br>
+        <a href="https://www.aston.ac.uk/research/eps/smart-sustainable-manufacturing">Smart and Sustainable Manufacturing Research Centre</a><br>
+        School of Computer Science and Digital Technologies<br>
+        Aston University, Birmingham</p>
+      <p class="lede">We build AI-enabled digital twins for manufacturing, combining 3D representations of parts and production environments with physics-informed modelling to predict defects and support root-cause analysis. Building on these twins, we develop industrial world models that capture how production environments evolve and respond to robot actions, enabling robots to learn manufacturing tasks in simulation before deployment on the factory floor.</p>
+      <ul class="profiles">
+        <li><a href="https://scholar.google.com/citations?user=0d-pSyMAAAAJ&amp;hl=en">Google Scholar</a></li>
+        <li><a href="https://orcid.org/0000-0002-1287-7569">ORCID</a></li>
+        <li><a href="https://www.scopus.com/authid/detail.uri?authorId=57206472442">Scopus</a></li>
+        <li><a href="https://research.aston.ac.uk/en/persons/dan-dai/">Aston Research Explorer</a></li>
+      </ul>
+    </div>
+    <figure class="hero-figure">
+      <div class="hero-canvas" id="hero3d" role="img" aria-label="Point cloud of a welded pipe T-joint, slowly turning, with one region of the weld marked in yellow as a predicted defect."></div>
+      <figcaption><span class="key" aria-hidden="true"></span><span>A welded T-joint as a point cloud. Yellow marks a predicted porosity region on the weld. Drag to turn it.</span></figcaption>
+    </figure>
+  </header>
+
+  <section class="section wrap" id="research" aria-labelledby="research-h">
+    <div class="section-head">
+      <h2 id="research-h">Research</h2>
+      <p class="section-intro">Our research combines deep learning, physical knowledge and multimodal data to develop robust, scalable digital twins and industrial world models for manufacturing. It is organised into four complementary strands that connect digital representations of parts and production environments with predictive modelling and robot learning, supporting manufacturing decisions and preparing robots for deployment on the factory floor.</p>
+    </div>
+    <div class="strands">
+      <article class="strand">
+        <h3>Generative AI</h3>
+        <p>Physics-informed 3D generation, reconstruction and simulation of parts and production environments, providing the geometric and physical foundations for digital twins and industrial world models.</p>
+        <a href="#reconstruction">3D generation demo</a>
+      </article>
+      <article class="strand">
+        <h3>Predictive AI</h3>
+        <p>Physics-informed prediction of defects and process performance, helping anticipate quality risks and optimise manufacturing parameters.</p>
+        <a href="#defect">Defect detection demo</a>
+      </article>
+      <article class="strand">
+        <h3>Explainable AI</h3>
+        <p>Interpretable predictions and support for root-cause analysis, helping engineers examine the evidence, assess likely causes and verify model recommendations.</p>
+      </article>
+      <article class="strand">
+        <h3>Agentic AI</h3>
+        <p>Robot learning, task planning and adaptive execution, using digital twins and industrial world models to evaluate actions in simulation and guide robots on the factory floor.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section demos" id="demos" aria-labelledby="demos-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="demos-h">Demos</h2>
+        <p class="section-intro">Each demo puts the raw capture next to what the model makes of it.</p>
+      </div>
+
+      <!-- Demo 1: defect detection ------------------------------------ -->
+      <article class="demo" id="defect" aria-labelledby="defect-h">
+        <header class="demo-head">
+          <h3 id="defect-h">Defect detection and prediction</h3>
+          <div>
+            <p>Welding footage from a process camera, and the same footage after detection, which counts spatter and marks weld discontinuities frame by frame. Switch to Overlay and drag the divider to compare a single frame.</p>
+            <p class="credit">In collaboration with Dr Anand Mohan, Prof Pasquale Franciosa and Prof Dariusz Ceglarek, WMG, University of Warwick.</p>
+          </div>
+        </header>
+
+        <div class="compare" data-mode="split">
+          <figure class="pane pane-in">
+            <video muted playsinline loop preload="auto" data-media="defectInput" aria-label="Input inspection video"></video>
+            <figcaption class="tag"><span>Input</span><span class="sample">Sample</span></figcaption>
+          </figure>
+          <figure class="pane pane-out">
+            <video muted playsinline loop preload="auto" data-media="defectOutput" aria-label="Video with detected defects marked"></video>
+            <figcaption class="tag"><span>Detections</span><span class="sample">Sample</span></figcaption>
+          </figure>
+          <input class="split-range" id="defect-split" type="range" min="0" max="100" value="50" aria-label="Divider position">
+          <div class="divider" aria-hidden="true"></div>
+        </div>
+
+        <div class="player">
+          <button class="play" type="button" aria-label="Play both videos">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.5v11l9-5.5z" fill="currentColor"/><g class="i-pause" fill="currentColor" style="display:none"><rect x="3" y="2.5" width="3.5" height="11"/><rect x="9.5" y="2.5" width="3.5" height="11"/></g></svg>
+          </button>
+          <input class="scrub" id="defect-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek both videos">
+          <span class="time" aria-live="off">0:00 / 0:00</span>
+          <select class="btn speed" id="defect-speed" aria-label="Playback speed">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+          </select>
+          <div class="seg" role="group" aria-label="Comparison view">
+            <button class="btn" type="button" data-mode="split" aria-pressed="true">Side by side</button>
+            <button class="btn" type="button" data-mode="overlay" aria-pressed="false">Overlay</button>
+          </div>
+        </div>
+
+        <dl class="demo-meta">
+          <div><dt>Method</dt><dd>SSWD, a semi-supervised welding defect detector with a Detection Transformer teacher–student architecture (<a href="https://doi.org/10.3389/frai.2025.1655470">Dai et al., Frontiers in AI, 2025</a>)</dd></div>
+          <div><dt>Data</dt><dd>450 laser welding videos, about 146,000 frames, of which only 1,247 are labelled</dd></div>
+          <div><dt>Result</dt><dd>85.54% AP50, ahead of four semi-supervised baselines trained on the same data (best: 83.94%)</dd></div>
+        </dl>
+
+      </article>
+
+      <!-- Demo 2: 3D generation -------------------------------------- -->
+      <article class="demo" id="reconstruction" aria-labelledby="recon-h">
+        <header class="demo-head">
+          <h3 id="recon-h">3D generation from video</h3>
+          <p>A video goes in; a 3D model comes out. Turn it, zoom in and inspect it from any side.</p>
+        </header>
+
+        <section class="case" data-case="object" data-layout="pair" aria-labelledby="case1-h">
+          <h4 class="case-title" id="case1-h">Single object</h4>
+          <div class="obj-tabs" role="tablist" aria-label="Objects"></div>
+          <p class="credit case-credit" hidden></p>
+          <div class="case-grid" id="object-panel" role="tabpanel">
+            <figure class="pane pane-video">
+              <video controls muted playsinline loop preload="metadata" data-object-video aria-label="Capture video of the selected object"></video>
+              <figcaption class="tag"><span class="video-label">Video</span><span class="sample">Sample</span></figcaption>
+            </figure>
+            <figure class="pane viewer" data-model="objectModel" data-dynamic>
+              <div class="viewer-canvas">
+                <button class="btn btn-icon fs" type="button" data-act="full" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 5.5v-4h4M10.5 1.5h4v4M14.5 10.5v4h-4M5.5 14.5h-4v-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+                <span class="status"></span>
+                <span class="hint">Drag to rotate. Right-drag to pan. Click, then scroll to zoom.</span>
+              </div>
+              <figcaption class="tag"><span class="model-label">Generated 3D model</span><span class="sample">Sample</span></figcaption>
+            </figure>
+            <div class="viewer-tools" data-for="objectModel"></div>
+          </div>
+          <div class="obj-metrics" hidden></div>
+        </section>
+
+        <section class="case" data-case="scene" data-layout="stage" aria-labelledby="case2-h">
+          <h4 class="case-title" id="case2-h">Full scene</h4>
+          <div class="obj-tabs" role="tablist" aria-label="Scenes"></div>
+          <p class="credit case-credit">In collaboration with Prof Yuchun Xu, Aston University.</p>
+          <figure class="pane viewer stage" data-model="sceneModel" data-dynamic id="scene-panel" role="tabpanel">
+            <figcaption class="stage-head"><span class="model-label">Generated 3D scene</span><span class="sample">Sample</span></figcaption>
+            <div class="stage-body">
+              <div class="pip" hidden>
+                <video muted playsinline loop preload="metadata" aria-label="Capture video of the selected scene"></video>
+                <span class="pip-label"><span class="video-label">Video</span></span>
+                <button class="pip-hide" type="button" aria-label="Hide video" title="Hide video"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.6"/></svg></button>
+              </div>
+              <button class="btn pip-show" type="button" hidden>Show video</button>
+              <div class="viewer-canvas">
+                <button class="btn btn-icon fs" type="button" data-act="full" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 5.5v-4h4M10.5 1.5h4v4M14.5 10.5v4h-4M5.5 14.5h-4v-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+                <span class="status"></span>
+                <span class="hint">Drag to rotate. Right-drag to pan. Click, then scroll to zoom.</span>
+              </div>
+            </div>
+          </figure>
+          <div class="viewer-tools stage-tools" data-for="sceneModel"></div>
+        </section>
+      </article>
+    </div>
+  </section>
+
+  <section class="section wrap" id="contact" aria-labelledby="contact-h">
+    <div class="section-head">
+      <h2 id="contact-h">Contact</h2>
+    </div>
+    <div class="contact-grid">
+      <div>
+        <h3>Email</h3>
+        <p><a href="mailto:d.dai@aston.ac.uk">d.dai@aston.ac.uk</a></p>
+      </div>
+      <div>
+        <h3>Office</h3>
+        <p>Room MB 313N<br>Aston University, Aston Triangle<br>Birmingham B4 7ET, United Kingdom</p>
+      </div>
+      <div>
+        <h3>Profiles</h3>
+        <ul>
+          <li><a href="https://scholar.google.com/citations?user=0d-pSyMAAAAJ&amp;hl=en">Google Scholar</a></li>
+          <li><a href="https://orcid.org/0000-0002-1287-7569">ORCID 0000-0002-1287-7569</a></li>
+          <li><a href="https://research.aston.ac.uk/en/persons/dan-dai/">Aston Research Explorer</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="contact-note">Prospective PhD students and industry partners interested in digital twins, defect prediction or 3D reconstruction are welcome to get in touch.</p>
+  </section>
+</main>
+
+<main class="view" data-view="publications" hidden>
+  <section class="section wrap pubs-page" id="publications" aria-labelledby="pubs-h">
+    <p class="back"><a href="#top">Back to home</a></p>
+    <div class="section-head">
+      <h1 id="pubs-h" class="page-title">Publications</h1>
+      <p class="section-intro">Selected papers. The full list of 21 research outputs is on <a href="https://research.aston.ac.uk/en/persons/dan-dai/publications/">Aston Research Explorer</a> and <a href="https://scholar.google.com/citations?user=0d-pSyMAAAAJ&amp;hl=en">Google Scholar</a>.</p>
+    </div>
+    <ul class="pubs">
+      <li class="pub">
+        <span class="pub-year">2025</span>
+        <div>
+          <p class="pub-title"><a href="https://doi.org/10.3389/frai.2025.1655470">Generative and predictive AI for digital twin systems in manufacturing</a></p>
+          <p class="pub-authors"><b>Dai, D.</b>, Zhao, B., Yu, Z., Franciosa, P., Ceglarek, D.</p>
+          <p class="pub-venue"><i>Frontiers in Artificial Intelligence</i>, 8, article 1655470. Open access.</p>
+        </div>
+      </li>
+      <li class="pub">
+        <span class="pub-year">2026</span>
+        <div>
+          <p class="pub-title"><a href="https://doi.org/10.1109/ICMEW69720.2026.11720772">Efficient tether regulation for coordinated UAV–UGV systems: a digital twin approach</a></p>
+          <p class="pub-authors">Selim, A., Xu, Z., <b>Dai, D.</b>, Pickering, J., Ma, X.</p>
+          <p class="pub-venue"><i>IEEE International Conference on Multimedia and Expo Workshops (ICMEW)</i>. Open access.</p>
+        </div>
+      </li>
+      <li class="pub">
+        <span class="pub-year">2026</span>
+        <div>
+          <p class="pub-title"><a href="https://doi.org/10.1007/s11042-026-21246-1">Fruit detection for small datasets via adjustable anchor boxes and transfer learning</a></p>
+          <p class="pub-authors"><b>Dai, D.</b>, Gao, J., Sklar, E., Parsons, S.</p>
+          <p class="pub-venue"><i>Multimedia Tools and Applications</i>, 85, article 692. Open access.</p>
+        </div>
+      </li>
+      <li class="pub">
+        <span class="pub-year">2026</span>
+        <div>
+          <p class="pub-title"><a href="https://doi.org/10.1109/jiot.2026.3689705">FedGRAIL: trustworthy and efficient federated class-incremental learning for long-tailed IoT edge intelligence</a></p>
+          <p class="pub-authors">Gong, X., Ke, Z., <b>Dai, D.</b>, Wang, J., Yang, K.</p>
+          <p class="pub-venue"><i>IEEE Internet of Things Journal</i>, 13(14), 32073–32087. Open access.</p>
+        </div>
+      </li>
+      <li class="pub">
+        <span class="pub-year">2026</span>
+        <div>
+          <p class="pub-title"><a href="https://doi.org/10.3233/SHTI260850">Equitable early prediction of ICU length of stay from first-day clinical data</a></p>
+          <p class="pub-authors">Jeyaraj, H. R., Abakasanga, E., Webber, T., <b>Dai, D.</b></p>
+          <p class="pub-venue"><i>Studies in Health Technology and Informatics</i>, 338, 293–297. Open access.</p>
+        </div>
+      </li>
+      <li class="pub">
+        <span class="pub-year">2025</span>
+        <div>
+          <p class="pub-title"><a href="https://doi.org/10.1109/smc54092.2024.10832066">Adaptive domain-enhanced transfer learning for welding defect classification</a></p>
+          <p class="pub-authors"><b>Dai, D.</b>, Mohan, A., Franciosa, P., Zhang, T., Chen, C. L. P., Ceglarek, D.</p>
+          <p class="pub-venue"><i>IEEE International Conference on Systems, Man, and Cybernetics (SMC 2024)</i>, 3152–3158.</p>
+        </div>
+      </li>
+    </ul>
+  </section>
+</main>
+
+<footer class="wrap">
+  <div class="footer"><span>© 2026 Dan Dai</span><span>Last updated November 2026</span></div>
+</footer>
+
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
+import { PCDLoader } from 'three/addons/loaders/PCDLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const SITE = window.SITE || { draft: false, media: {} };
+const MEDIA = SITE.media || {};
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (SITE.draft) document.documentElement.classList.add('is-draft');
+
+/* ---------- small helpers ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const fmtTime = s => Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '0:00';
+function setSample(scope, on) { $$('.sample', scope).forEach(el => el.hidden = !on); }
+
+function whenVisible(el, cb, margin = '150px') {
+  let on = false;
+  new IntersectionObserver(([e]) => { on = e.isIntersecting; }, { rootMargin: margin }).observe(el);
+  return () => on;
+}
+
+function makeRenderer(alpha) {
+  try {
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    return r;
+  } catch (e) { return null; }
+}
+
+const DOT = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+
+function fitRenderer(renderer, camera, box) {
+  const w = box.clientWidth, h = box.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+
+/* ---------- navigation: border when stuck, current section ---------- */
+const nav = $('.topnav');
+addEventListener('scroll', () => nav.classList.toggle('is-stuck', scrollY > 8), { passive: true });
+const navLinks = $$('.navlinks a');
+const spy = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    navLinks.forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + e.target.id ? 'true' : 'false'));
+  });
+}, { rootMargin: '-45% 0px -50% 0px' });
+['research', 'demos', 'contact'].forEach(id => spy.observe(document.getElementById(id)));
+
+const views = { home: $('[data-view="home"]'), publications: $('[data-view="publications"]') };
+const homeTitle = document.title;
+function route() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  const page = id === 'publications' ? 'publications' : 'home';
+  const switched = views[page].hidden;
+  Object.entries(views).forEach(([k, el]) => { el.hidden = k !== page; });
+  navLinks.forEach(a => {
+    if (a.getAttribute('href') === '#publications') a.setAttribute('aria-current', String(page === 'publications'));
+    else if (page === 'publications') a.setAttribute('aria-current', 'false');
+  });
+  document.title = page === 'publications' ? 'Publications | Dan Dai' : homeTitle;
+  if (!switched) return;
+  const target = page === 'home' && id && id !== 'top' ? document.getElementById(id) : null;
+  if (target) target.scrollIntoView({ behavior: 'instant' });
+  else window.scrollTo({ top: 0, behavior: 'instant' });
+}
+addEventListener('hashchange', route);
+route();
+
+/* ================= HERO: welded T-joint point cloud ================= */
+(function hero() {
+  const box = $('#hero3d');
+  const renderer = makeRenderer(true);
+  if (!renderer) return;
+  box.appendChild(renderer.domElement);
+  const paper = new THREE.Color('#F1F2EF');
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(paper, 7.2, 14);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
+  camera.position.set(6.6, 3.9, 7.2);
+
+  const P = [], C = [];
+  const ink = new THREE.Color('#1A1E22'), steel = new THREE.Color('#6A757E'), sig = new THREE.Color('#F0B400');
+  const tmp = new THREE.Color();
+  const push = (x, y, z, col, j) => { P.push(x, y, z); tmp.copy(col); if (j) tmp.lerp(steel, Math.random() * j); C.push(tmp.r, tmp.g, tmp.b); };
+  const R = 1, r = 0.6, L = 2.15, H = 2.2, TAU = Math.PI * 2;
+  for (let i = 0; i < 16000; i++) {           // main pipe, along x
+    const x = (Math.random() * 2 - 1) * L, a = Math.random() * TAU, y = R * Math.cos(a), z = R * Math.sin(a);
+    if (y > 0 && x * x + z * z < r * r) continue;
+    push(x, y, z, ink, .55);
+  }
+  for (const sx of [-L, L]) for (let i = 0; i < 1100; i++) {   // pipe wall at the cut ends
+    const a = Math.random() * TAU, rr = R - .09 * Math.random();
+    push(sx, rr * Math.cos(a), rr * Math.sin(a), ink, .3);
+  }
+  for (let i = 0; i < 9000; i++) {            // branch pipe, along y
+    const a = Math.random() * TAU, x = r * Math.cos(a), z = r * Math.sin(a), y0 = Math.sqrt(R * R - z * z);
+    push(x, y0 + Math.random() * (H - y0), z, ink, .55);
+  }
+  for (let i = 0; i < 3000; i++) {            // flange
+    const a = Math.random() * TAU, rr = r + Math.sqrt(Math.random()) * .34;
+    push(rr * Math.cos(a), H + (Math.random() < .5 ? 0 : .12), rr * Math.sin(a), ink, .45);
+  }
+  for (let i = 0; i < 1200; i++) {
+    const a = Math.random() * TAU; push((r + .34) * Math.cos(a), H + Math.random() * .12, (r + .34) * Math.sin(a), ink, .3);
+  }
+  const nm = new THREE.Vector3(), nb = new THREE.Vector3(), n = new THREE.Vector3(), ac = new THREE.Vector3();
+  for (let i = 0; i < 8000; i++) {            // weld bead along the saddle-shaped intersection
+    const t = Math.random() * TAU, cx = r * Math.cos(t), cz = r * Math.sin(t), cy = Math.sqrt(R * R - cz * cz);
+    nm.set(0, cy, cz).normalize(); nb.set(Math.cos(t), 0, Math.sin(t));
+    n.copy(nm).add(nb).normalize(); ac.copy(nm).sub(nb).normalize();
+    const psi = (Math.random() - .5) * Math.PI, rad = .085 * (1 + .1 * Math.sin(t * 46));
+    const x = cx + n.x * rad * Math.cos(psi) + ac.x * rad * 1.35 * Math.sin(psi);
+    const y = cy + n.y * rad * Math.cos(psi) + ac.y * rad * 1.35 * Math.sin(psi);
+    const z = cz + n.z * rad * Math.cos(psi) + ac.z * rad * 1.35 * Math.sin(psi);
+    const flagged = t > .45 && t < 1.3 && Math.abs(psi) < 1.25;
+    push(x, y, z, flagged ? sig : ink, flagged ? 0 : .2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: .05, vertexColors: true, map: DOT, alphaTest: .5, fog: true }));
+  pts.position.y = -.55;
+  scene.add(pts);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableZoom = false; controls.enablePan = false; controls.enableDamping = true;
+  controls.autoRotate = !reduceMotion; controls.autoRotateSpeed = .7;
+  controls.minPolarAngle = .35; controls.maxPolarAngle = 1.75;
+  controls.target.set(0, .05, 0);
+  renderer.domElement.style.touchAction = 'pan-y';   // vertical swipes still scroll the page on phones
+
+  new ResizeObserver(() => fitRenderer(renderer, camera, box)).observe(box);
+  fitRenderer(renderer, camera, box);
+  const visible = whenVisible(box);
+  renderer.setAnimationLoop(() => { if (!visible()) return; controls.update(); renderer.render(scene, camera); });
+})();
+
+/* ================= MEDIA: videos ================= */
+const videoEls = {};
+function prepVideo(v) {
+  const pane = v.closest('.pane');
+  v.addEventListener('loadedmetadata', () => {
+    const cfg = v._cfg || {};
+    if (cfg.rate && !v.closest('.compare')) v.playbackRate = cfg.rate;
+    const ar = v.videoWidth / v.videoHeight || 16 / 9;
+    const holder = v.closest('.case') || pane;
+    holder.style.setProperty('--ar', ar.toFixed(4));
+    const kase = v.closest('.case'); if (kase) kase.dataset.orient = ar < 1 ? 'portrait' : 'landscape';
+    $('.empty', pane)?.remove();
+  });
+  v.addEventListener('error', () => {
+    if (v.getAttribute('src')) showEmpty(pane, `Couldn’t load <code>${v._cfg?.src}</code>.<br>Check the file is in that folder.`);
+  });
+}
+function setVideo(v, cfg, emptyMsg) {
+  const pane = v.closest('.pane');
+  v._cfg = cfg || {};
+  setSample(pane, !!v._cfg.sample);
+  $('.empty', pane)?.remove();
+  if (v._cfg.rate) { v.defaultPlaybackRate = v._cfg.rate; v.playbackRate = v._cfg.rate; }
+  if (v._cfg.src) { v.src = v._cfg.src; return; }
+  v.pause(); v.removeAttribute('src'); v.load();
+  showEmpty(pane, emptyMsg || 'No video set yet. Add one in the site settings.');
+}
+function showEmpty(pane, html) {
+  $('.empty', pane)?.remove();
+  const d = document.createElement('div'); d.className = 'empty';
+  d.innerHTML = `<span>${html}</span>`;
+  pane.appendChild(d);
+}
+$$('video[data-media]').forEach(v => { videoEls[v.dataset.media] = v; prepVideo(v); setVideo(v, MEDIA[v.dataset.media]); });
+
+/* ---- synchronised compare player ---- */
+(function compare() {
+  const root = $('#defect');
+  const stage = $('.compare', root), vIn = videoEls.defectInput, vOut = videoEls.defectOutput;
+  const play = $('.play', root), scrub = $('.scrub', root), time = $('.time', root), speed = $('.speed', root);
+  const iPlay = $('.i-play', play), iPause = $('.i-pause', play);
+  let userPaused = false, raf = 0;
+  const icon = playing => { iPlay.style.display = playing ? 'none' : ''; iPause.style.display = playing ? '' : 'none'; play.setAttribute('aria-label', playing ? 'Pause both videos' : 'Play both videos'); };
+  const ui = () => { const d = vIn.duration || 0; scrub.value = d ? Math.round(vIn.currentTime / d * 1000) : 0; time.textContent = `${fmtTime(vIn.currentTime)} / ${fmtTime(d)}`; };
+  const tick = () => {
+    if (Math.abs(vOut.currentTime - vIn.currentTime) > .08) vOut.currentTime = vIn.currentTime;
+    ui(); if (!vIn.paused) raf = requestAnimationFrame(tick);
+  };
+  async function start() {
+    vOut.currentTime = vIn.currentTime;
+    try { await Promise.all([vIn.play(), vOut.play()]); } catch (e) { /* autoplay blocked or no source */ }
+    icon(!vIn.paused); cancelAnimationFrame(raf); tick();
+  }
+  function stop() { vIn.pause(); vOut.pause(); icon(false); ui(); }
+  play.addEventListener('click', () => { if (vIn.paused) { userPaused = false; start(); } else { userPaused = true; stop(); } });
+  scrub.addEventListener('input', () => { const t = scrub.value / 1000 * (vIn.duration || 0); vIn.currentTime = t; vOut.currentTime = t; ui(); });
+  // Both videos share one speed: the configured rate to start with, then whatever the visitor picks.
+  const startRate = MEDIA.defectInput?.rate || MEDIA.defectOutput?.rate || 1;
+  if (![...speed.options].some(o => +o.value === startRate)) speed.add(new Option(`${startRate}×`, String(startRate)));
+  speed.value = String(startRate);
+  const applyRate = () => { [vIn, vOut].forEach(v => { v.defaultPlaybackRate = +speed.value; v.playbackRate = +speed.value; }); };
+  applyRate();
+  speed.addEventListener('change', applyRate);
+  [vIn, vOut].forEach(v => v.addEventListener('loadedmetadata', applyRate));
+  vIn.addEventListener('loadedmetadata', ui);
+  vIn.addEventListener('pause', () => icon(false));
+  $$('[data-mode]', root).forEach(b => b.addEventListener('click', () => {
+    stage.dataset.mode = b.dataset.mode;
+    $$('[data-mode]', root).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  const split = $('.split-range', root);
+  split.addEventListener('input', () => stage.style.setProperty('--split', split.value + '%'));
+  if (!reduceMotion) new IntersectionObserver(([e]) => {
+    if (e.isIntersecting && !userPaused && vIn.paused) start();
+    else if (!e.isIntersecting && !vIn.paused) stop();
+  }, { threshold: .45 }).observe(stage);
+})();
+
+/* ================= 3D VIEWERS ================= */
+const RAMP = ['#2F5D86', '#2E9A8C', '#C9D7B0', '#F0B400'].map(h => new THREE.Color(h));
+function ramp(t, out) {
+  t = Math.min(1, Math.max(0, t)) * (RAMP.length - 1);
+  const i = Math.min(RAMP.length - 2, Math.floor(t));
+  return out.copy(RAMP[i]).lerp(RAMP[i + 1], t - i);
+}
+
+async function loadAny(url, name, onProgress, opts = {}) {
+  const ext = (name || url).split(/[?#]/)[0].split('.').pop().toLowerCase();
+  const prog = e => e.total && onProgress(e.loaded / e.total);
+  if (ext === 'ply') {
+    const loader = new PLYLoader();
+    const mapping = { fdc: ['f_dc_0', 'f_dc_1', 'f_dc_2'] };
+    if (opts.scalarField) mapping.scalar = [opts.scalarField];
+    loader.setCustomPropertyNameMapping(mapping);
+    const geo = await loader.loadAsync(url, prog);
+    if (!geo.attributes.color && geo.attributes.fdc) {          // Gaussian-splat PLY: use the base colour
+      const f = geo.attributes.fdc.array, col = new Float32Array(f.length), c = new THREE.Color();
+      for (let i = 0; i < f.length; i += 3) {
+        c.setRGB(...[0, 1, 2].map(k => Math.min(1, Math.max(0, .5 + .2820948 * f[i + k]))), THREE.SRGBColorSpace);
+        col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    geo.deleteAttribute('fdc');
+    if (geo.index) {
+      geo.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: !!geo.attributes.color, color: geo.attributes.color ? 0xffffff : 0xb9c3c9, roughness: .85, side: THREE.DoubleSide });
+      return { object: new THREE.Mesh(geo, mat), points: null, label: `${(geo.index.count / 3).toLocaleString('en-GB')} faces` };
+    }
+    return asPoints(geo);
+  }
+  if (ext === 'pcd') return asPoints((await new PCDLoader().loadAsync(url, prog)).geometry);
+  if (ext === 'glb' || ext === 'gltf') {
+    const g = await new GLTFLoader().loadAsync(url, prog);
+    return { object: g.scene, points: null, label: '3D model' };
+  }
+  if (['xyz', 'txt', 'pts', 'csv'].includes(ext)) {
+    const text = await (await fetch(url)).text();
+    const pos = [], col = []; let hasCol = false; const c = new THREE.Color();
+    for (const line of text.split('\n')) {
+      const v = line.trim().split(/[\s,;]+/).map(Number);
+      if (v.length < 3 || v.slice(0, 3).some(Number.isNaN)) continue;
+      pos.push(v[0], v[1], v[2]);
+      if (v.length >= 6 && !v.slice(3, 6).some(Number.isNaN)) {
+        hasCol = true; const s = Math.max(v[3], v[4], v[5]) > 1 ? 255 : 1;
+        c.setRGB(v[3] / s, v[4] / s, v[5] / s, THREE.SRGBColorSpace); col.push(c.r, c.g, c.b);
+      } else col.push(.7, .74, .77);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    if (hasCol) geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    return asPoints(geo);
+  }
+  throw new Error(`.${ext} files aren’t supported. Use .ply, .pcd, .xyz or .glb.`);
+}
+function asPoints(geo) {
+  const n = geo.attributes.position.count;
+  if (!geo.attributes.color) {
+    const col = new Float32Array(n * 3).fill(.72); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  const mat = new THREE.PointsMaterial({ size: .01, vertexColors: true, map: DOT, alphaTest: .5 });
+  return { object: new THREE.Points(geo, mat), points: true, label: `${n.toLocaleString('en-GB')} points` };
+}
+
+const TOOLS = key => `
+  <button class="btn" type="button" data-act="reset">Reset view</button>
+  <button class="btn" type="button" data-act="spin" aria-pressed="true">Auto-rotate</button>
+  <div class="seg" role="group" aria-label="Point colours">
+    <button class="btn" type="button" data-color="rgb" aria-pressed="true">Colour</button>
+    <button class="btn" type="button" data-color="height" aria-pressed="false">Height</button>
+    <button class="btn" type="button" data-color="scalar" aria-pressed="false" hidden>Deviation</button>
+  </div>
+  <span class="legend" hidden><span class="legend-title"></span><span class="legend-min">0</span><span class="legend-bar" aria-hidden="true"></span><span class="legend-max"></span></span>
+  <label class="size">Point size <input type="range" id="size-${key}" min="0.3" max="3" step="0.1" value="1" data-act="size"></label>
+  <span class="push"></span>
+  <button class="btn btn-icon" type="button" data-act="in" aria-label="Zoom in" title="Zoom in">+</button>
+  <button class="btn btn-icon" type="button" data-act="out" aria-label="Zoom out" title="Zoom out">−</button>`;
+
+class Viewer {
+  constructor(fig) {
+    this.fig = fig; this.key = fig.dataset.model; this.cfg = MEDIA[this.key] || {};
+    this.box = $('.viewer-canvas', fig); this.status = $('.status', fig); this.hint = $('.hint', fig);
+    this.tools = $('.viewer-tools', fig) || $(`.viewer-tools[data-for="${this.key}"]`);
+    this.tools.innerHTML = TOOLS(this.key);
+    this.seq = 0;
+    this.renderer = makeRenderer(false);
+    if (!this.renderer) { this.say('3D needs WebGL, which this browser has turned off.'); return; }
+    this.renderer.setClearColor('#121A20');
+    this.box.prepend(this.renderer.domElement);
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.Fog('#121A20', 1, 5);   // far side fades a little: depth cue for flat-coloured clouds
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4650, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(3, 5, 4); this.scene.add(sun);
+    this.camera = new THREE.PerspectiveCamera(42, 4 / 3, .005, 200);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    Object.assign(this.controls, { enableDamping: true, screenSpacePanning: true, enableZoom: false, autoRotate: !reduceMotion, autoRotateSpeed: .8, minDistance: .15, maxDistance: 12 });
+    this.controls.addEventListener('start', () => this.hint.classList.add('is-hidden'));
+    // Scroll-to-zoom only after the visitor clicks into the viewer, so the page still scrolls past it.
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', () => { this.controls.enableZoom = true; });
+    fig.addEventListener('pointerleave', () => { if (!document.fullscreenElement) this.controls.enableZoom = false; });
+    this.root = new THREE.Group(); this.scene.add(this.root);
+    this.sizeMul = 1; this.colorMode = 'rgb';
+    this.bindTools();
+    new ResizeObserver(() => fitRenderer(this.renderer, this.camera, this.box)).observe(this.box);
+    fitRenderer(this.renderer, this.camera, this.box);
+    const visible = whenVisible(fig);
+    this.renderer.setAnimationLoop(() => {
+      if (!visible()) return;
+      this.controls.update();
+      const dist = this.camera.position.distanceTo(this.controls.target);
+      this.scene.fog.near = Math.max(.01, dist - .2); this.scene.fog.far = dist + 3;
+      this.renderer.render(this.scene, this.camera);
+    });
+    if (!fig.hasAttribute('data-dynamic')) this.show(this.cfg);
+  }
+  show(cfg, emptyMsg) {
+    this.cfg = cfg || {};
+    setSample(this.fig, !!this.cfg.sample);
+    if (!this.renderer) return;
+    this.up = this.cfg.up || 'y';
+    if (this.cfg.color) this.colorMode = this.cfg.color;
+    const seq = ++this.seq;
+    // `format` lets a file without a usual extension (e.g. .bin) be read as ply, pcd, xyz or glb.
+    if (this.cfg.src) { this.load(this.cfg.src, this.cfg.format ? `model.${this.cfg.format}` : this.cfg.src, seq); return; }
+    this.clear(); this.model = null; this.inner = null;
+    this.prepareScalar();
+    this.idle(true);
+    this.say(emptyMsg || 'No 3D file set yet. Add one in the site settings.');
+  }
+  idle(on) {   // grey out the 3D controls while there is no model to act on
+    this.tools.classList.toggle('is-idle', on);
+    if (on) this.tools.setAttribute('inert', ''); else this.tools.removeAttribute('inert');
+  }
+  say(msg) {
+    $('.empty', this.box)?.remove();
+    if (!msg) return;
+    const d = document.createElement('div'); d.className = 'empty'; d.innerHTML = `<span>${msg}</span>`;
+    this.box.appendChild(d); this.status.textContent = '';
+  }
+  async load(url, name, seq = ++this.seq) {
+    this.status.textContent = 'Loading'; this.say(null);
+    try {
+      const res = await loadAny(url, name, p => { if (seq === this.seq) this.status.textContent = `Loading ${Math.round(p * 100)}%`; }, { scalarField: this.cfg.scalar?.field });
+      if (seq !== this.seq) return;   // the visitor picked another object meanwhile
+      this.clear();
+      this.rgb = null; this.heightAttr = null; this.scalarAttr = null; this.gap = 0;
+      this.model = res; this.inner = res.object;
+      this.holder = new THREE.Group(); this.holder.add(this.inner); this.root.add(this.holder);
+      this.applyUp(); this.prepareColors(); this.prepareScalar(); this.applySize();
+      this.pickColor(this.colorMode === 'scalar' && !this.scalarAttr ? 'rgb' : this.colorMode);
+      this.status.textContent = res.label;
+      this.idle(false);
+    } catch (e) {
+      if (seq !== this.seq) return;
+      console.error(e);
+      this.say(e.message?.startsWith('.') ? e.message : `Couldn’t load <code>${name}</code>. Check the file is in that folder.`);
+    }
+  }
+  clear() {
+    this.root.traverse(o => { o.geometry?.dispose(); if (o.material) [].concat(o.material).forEach(m => m.dispose()); });
+    this.root.clear();
+  }
+  applyUp() {
+    // Rotate so the file's up axis points up, then centre and scale to a unit sphere.
+    if (this.cfg.upVector) this.inner.quaternion.setFromUnitVectors(new THREE.Vector3(...this.cfg.upVector).normalize(), new THREE.Vector3(0, 1, 0));
+    else this.inner.rotation.set(this.up === 'z' ? -Math.PI / 2 : 0, 0, 0);
+    this.inner.position.set(0, 0, 0); this.inner.scale.setScalar(1); this.holder.position.set(0, 0, 0); this.holder.scale.setScalar(1);
+    this.holder.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.holder), c = box.getCenter(new THREE.Vector3());
+    const s = 1 / (box.getBoundingSphere(new THREE.Sphere()).radius || 1);
+    this.holder.scale.setScalar(s); this.holder.position.copy(c).multiplyScalar(-s);
+    this.holder.updateMatrixWorld(true);
+    this.box3 = new THREE.Box3().setFromObject(this.holder);
+    this.resetView();
+    if (this.colorMode === 'height') this.prepareColors(true);
+  }
+  resetView() {
+    // Back off far enough that the whole model (radius 1) fits the narrower side of the view.
+    const vf = THREE.MathUtils.degToRad(this.camera.fov), hf = 2 * Math.atan(Math.tan(vf / 2) * this.camera.aspect);
+    const v = new THREE.Vector3(...(this.cfg.view || [1, .75, 1.25])).normalize().multiplyScalar(1 / Math.sin(Math.min(vf, hf) / 2) / (this.cfg.zoom || 1));
+    this.camera.position.copy(v); this.controls.target.set(0, 0, 0); this.controls.update();
+  }
+  prepareColors(force) {
+    if (!this.model?.points) return;
+    const geo = this.inner.geometry;
+    if (!this.rgb) this.rgb = geo.attributes.color;
+    if (this.heightAttr && !force) return;
+    const pos = geo.attributes.position, n = pos.count, out = new Float32Array(n * 3), v = new THREE.Vector3(), c = new THREE.Color();
+    const m = this.inner.matrixWorld, y0 = this.box3.min.y, dy = (this.box3.max.y - y0) || 1;
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m);
+      ramp((v.y - y0) / dy, c); out[i * 3] = c.r; out[i * 3 + 1] = c.g; out[i * 3 + 2] = c.b;
+    }
+    this.heightAttr = new THREE.BufferAttribute(out, 3);
+    if (this.colorMode === 'height') geo.setAttribute('color', this.heightAttr);
+  }
+  prepareScalar() {
+    const btn = $('[data-color="scalar"]', this.tools), legend = $('.legend', this.tools);
+    const attr = this.model?.points && this.inner.geometry.attributes.scalar;
+    btn.hidden = !attr;
+    if (!attr) { legend.hidden = true; return; }
+    const vals = attr.array, n = vals.length, sc = this.cfg.scalar || {};
+    const out = new Float32Array(n * 3), c = new THREE.Color();
+    btn.textContent = sc.label || 'Value';
+    if (sc.categories) {
+      // Per-point labels: each category keeps the point's own colour or paints it.
+      const cats = sc.categories.map(([label, value, colour]) => ({ label, value, colour: colour ? new THREE.Color(colour) : null }));
+      const rgb = this.rgb.array;
+      for (let i = 0; i < n; i++) {
+        const k = cats.reduce((best, x) => Math.abs(x.value - vals[i]) < Math.abs(best.value - vals[i]) ? x : best, cats[0]);
+        if (k.colour) { out[i * 3] = k.colour.r; out[i * 3 + 1] = k.colour.g; out[i * 3 + 2] = k.colour.b; }
+        else { out[i * 3] = rgb[i * 3]; out[i * 3 + 1] = rgb[i * 3 + 1]; out[i * 3 + 2] = rgb[i * 3 + 2]; }
+      }
+      legend.innerHTML = cats.map(k => `<span class="legend-key"><span class="legend-swatch" style="background:${k.colour ? '#' + k.colour.getHexString(THREE.SRGBColorSpace) : '#D9DCD6'}"></span>${k.label}</span>`).join('');
+    } else {
+      const sorted = Float32Array.from(vals).sort();
+      const lo = 0, hi = sorted[Math.floor((n - 1) * .98)] || 1;   // top 2% share the top colour
+      for (let i = 0; i < n; i++) { ramp((vals[i] - lo) / (hi - lo), c); out[i * 3] = c.r; out[i * 3 + 1] = c.g; out[i * 3 + 2] = c.b; }
+      const unit = sc.unit ? ` ${sc.unit}` : '';
+      legend.innerHTML = `<span class="legend-title"></span><span class="legend-min">${lo}</span><span class="legend-bar" aria-hidden="true"></span><span class="legend-max">${hi < 10 ? hi.toFixed(1) : Math.round(hi)}${unit}+</span>`;
+      $('.legend-title', legend).textContent = sc.legend || sc.label || 'Value';
+    }
+    this.scalarAttr = new THREE.BufferAttribute(out, 3);
+  }
+  pickColor(mode) {
+    $$('[data-color]', this.tools).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.color === mode)));
+    this.setColor(mode);
+  }
+  setColor(mode) {
+    this.colorMode = mode;
+    $('.legend', this.tools).hidden = mode !== 'scalar' || !this.scalarAttr;
+    if (!this.model?.points) return;
+    this.prepareColors();
+    const attr = mode === 'height' ? this.heightAttr : mode === 'scalar' && this.scalarAttr ? this.scalarAttr : this.rgb;
+    this.inner.geometry.setAttribute('color', attr);
+  }
+  spacing() {
+    // Typical gap between neighbouring points, in the file's own units: count occupied cells of a
+    // coarse grid to estimate the surface area, then spread the points over it.
+    const pos = this.inner.geometry.attributes.position, n = pos.count;
+    const box = new THREE.Box3().setFromBufferAttribute(pos), size = box.getSize(new THREE.Vector3());
+    const G = 96, c = Math.max(size.x, size.y, size.z) / G || 1, step = Math.max(1, Math.floor(n / 400000));
+    const cells = new Set();
+    for (let i = 0; i < n; i += step) {
+      const x = Math.min(G, Math.floor((pos.getX(i) - box.min.x) / c));
+      const y = Math.min(G, Math.floor((pos.getY(i) - box.min.y) / c));
+      const z = Math.min(G, Math.floor((pos.getZ(i) - box.min.z) / c));
+      cells.add(x + y * 97 + z * 9409);
+    }
+    return Math.sqrt(cells.size * c * c / n);
+  }
+  applySize() {
+    if (!this.model?.points) return;
+    if (!this.gap) this.gap = this.spacing() * this.holder.scale.x;   // in the normalised (radius 1) space
+    // PointsMaterial size is in view space, so it is not affected by the model's scale.
+    this.inner.material.size = THREE.MathUtils.clamp(this.gap * 2.6, .002, .06) * this.sizeMul;
+  }
+  zoom(f) {
+    const off = this.camera.position.clone().sub(this.controls.target).multiplyScalar(f);
+    const d = THREE.MathUtils.clamp(off.length(), this.controls.minDistance, this.controls.maxDistance);
+    this.camera.position.copy(this.controls.target).add(off.setLength(d)); this.controls.update();
+  }
+  bindTools() {
+    const t = this.tools;
+    const fsBtn = $('[data-act="full"]', this.fig);
+    fsBtn.addEventListener('click', () => this.toggleFull());
+    t.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const act = b.dataset.act;
+      if (b.dataset.color) this.pickColor(b.dataset.color); else if (act === 'reset') this.resetView();
+      else if (act === 'spin') { this.controls.autoRotate = !this.controls.autoRotate; b.setAttribute('aria-pressed', String(this.controls.autoRotate)); }
+      else if (act === 'in') this.zoom(.8);
+      else if (act === 'out') this.zoom(1.25);
+    });
+    $('[data-act="size"]', t).addEventListener('input', e => { this.sizeMul = +e.target.value; this.applySize(); });
+    $('[data-act="spin"]', t).setAttribute('aria-pressed', String(!reduceMotion));
+    document.addEventListener('fullscreenchange', () => {
+      const on = document.fullscreenElement === this.fig;
+      fsBtn.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen'); fsBtn.title = fsBtn.getAttribute('aria-label');
+      this.controls.enableZoom = on;
+    });
+  }
+  async toggleFull() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await this.fig.requestFullscreen();
+    } catch (e) { this.status.textContent = 'Full screen isn’t available here'; }
+  }
+}
+const viewers = {};
+$$('.viewer[data-model]').forEach(fig => { viewers[fig.dataset.model] = new Viewer(fig); });
+
+/* ================= Tabs: Single object and Full scene ================= */
+function tabbedCase(kase, items, panel, onSelect, minTabs = 2) {
+  const list = $('.obj-tabs', kase);
+  items.forEach((o, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'obj-tab'; b.id = `${panel.id}-tab-${i}`;
+    b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', panel.id);
+    b.textContent = o.label;
+    if (!o.video?.src && !o.model?.src) { const t = document.createElement('span'); t.className = 'soon'; t.textContent = 'Soon'; b.append(t); }
+    list.append(b);
+  });
+  list.hidden = items.length < minTabs;
+  const tabs = $$('.obj-tab', list);
+  function select(i, focus) {
+    tabs.forEach((b, k) => { b.setAttribute('aria-selected', String(k === i)); b.tabIndex = k === i ? 0 : -1; });
+    if (focus) tabs[i].focus();
+    if (tabs[i]) panel.setAttribute('aria-labelledby', tabs[i].id);
+    const o = items[i] || { label: 'item' };
+    onSelect(o, o.label.toLowerCase());
+  }
+  list.addEventListener('click', e => { const b = e.target.closest('.obj-tab'); if (b) select(tabs.indexOf(b)); });
+  list.addEventListener('keydown', e => {
+    const i = tabs.indexOf(document.activeElement); if (i < 0) return;
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault(); select((next + tabs.length) % tabs.length, true);
+  });
+  select(0);
+}
+
+(function objectTabs() {
+  const kase = $('[data-case="object"]'); if (!kase) return;
+  const credit = $('.case-credit', kase), video = $('video[data-object-video]', kase), viewer = viewers.objectModel;
+  prepVideo(video);
+  tabbedCase(kase, (SITE.objects || []).filter(o => o && o.label), $('#object-panel'), (o, name) => {
+    credit.replaceChildren(...[o.method && `Method: ${o.method}`, o.credit].filter(Boolean).flatMap((t, i) => i ? [document.createElement('br'), t] : [t]));
+    credit.hidden = !o.method && !o.credit;
+    $('.video-label', kase).textContent = o.video?.label || 'Video';
+    $('.model-label', kase).textContent = o.model?.label || 'Generated 3D model';
+    video.setAttribute('aria-label', `${o.video?.label || 'Video'} of the ${name}`);
+    if (!o.video?.src) { kase.dataset.orient = 'landscape'; kase.style.setProperty('--ar', '1.7778'); }
+    setVideo(video, o.video, `The ${name} video is coming soon.`);
+    viewer?.show(o.model, `The ${name} 3D model is coming soon.`);
+    renderMetrics(o);
+  });
+  function renderMetrics(o) {
+    const box = $('.obj-metrics', kase), parts = [];
+    if (o.size?.length) parts.push(`<div><h5>${o.label} size</h5><table><tbody>${
+      o.size.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join('')}</tbody></table></div>`);
+    if (o.metrics?.length) parts.push(`<div><h5>${o.metricsTitle || 'Evaluation'}</h5><table>
+      <thead><tr><th scope="col">Metric</th><th scope="col">Symbol</th><th scope="col">Value</th></tr></thead><tbody>${
+      o.metrics.map(([k, sym, v]) => `<tr><th scope="row">${k}</th><td class="sym">${sym || '<span aria-label="none">–</span>'}</td><td>${v}</td></tr>`).join('')}</tbody></table>${
+      o.metricsNote ? `<p class="note">${o.metricsNote}</p>` : ''}</div>`);
+    if (o.notes) parts.push(`<div class="obj-note"><h5>${o.notesTitle || 'Note'}</h5><p>${o.notes}</p></div>`);
+    box.innerHTML = parts.join('');
+    box.hidden = !parts.length;
+  }
+})();
+
+(function sceneTabs() {
+  const kase = $('[data-case="scene"]'); if (!kase) return;
+  const fig = $('#scene-panel'), body = $('.stage-body', fig), viewer = viewers.sceneModel;
+  const pip = $('.pip', fig), video = $('video', pip), showBtn = $('.pip-show', fig);
+  let hasVideo = false;
+  const syncPip = () => { pip.hidden = !hasVideo; showBtn.hidden = !hasVideo || !pip.classList.contains('is-collapsed'); };
+  $('.pip-hide', pip).addEventListener('click', () => { pip.classList.add('is-collapsed'); video.pause(); syncPip(); showBtn.focus(); });
+  showBtn.addEventListener('click', () => { pip.classList.remove('is-collapsed'); syncPip(); if (!reduceMotion) video.play().catch(() => {}); });
+  video.addEventListener('loadedmetadata', () => body.style.setProperty('--pip-ar', (video.videoWidth / video.videoHeight || 16 / 9).toFixed(4)));
+  video.addEventListener('error', () => { if (video.getAttribute('src')) { hasVideo = false; syncPip(); } });
+  if (!reduceMotion) new IntersectionObserver(([e]) => {
+    if (e.isIntersecting && hasVideo && !pip.classList.contains('is-collapsed')) video.play().catch(() => {});
+    else video.pause();
+  }, { threshold: .3 }).observe(body);
+  const scenes = (SITE.scenes || []).filter(o => o && o.label);
+  if (!scenes.length) { kase.hidden = true; return; }   // no scenes yet: leave the section out
+  tabbedCase(kase, scenes, fig, (o, name) => {
+    $('.model-label', fig).textContent = o.caption || 'Generated 3D scene';
+    $('.video-label', pip).textContent = o.video?.label || 'Video';
+    video.setAttribute('aria-label', `${o.video?.label || 'Video'} of the ${name}`);
+    hasVideo = !!o.video?.src;
+    if (hasVideo) { video.src = o.video.src; if (!reduceMotion && !pip.classList.contains('is-collapsed')) video.play().catch(() => {}); }
+    else { video.pause(); video.removeAttribute('src'); video.load(); }
+    syncPip();
+    viewer?.show(o.model ? { ...o.model, sample: o.sample } : null, `The ${name} 3D scene is coming soon.`);
+  }, 1);
+})();
+
+</script>
+</body>
+</html>
