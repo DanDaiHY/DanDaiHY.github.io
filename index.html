@@ -63,7 +63,73 @@ window.SITE = {
                          categories: [["Generated from video", 0, null], ["Completed", 1, "#F0B400"]] } },
       notesTitle: "Shape completion",
       notes: "The point cloud generated from the phone video was missing parts of the car’s sides. We completed these missing side surfaces after 3D generation. Choose Completion under the 3D view to see which points were added." },
-    { label: "Product" }
+    {
+      "label": "Product",
+      "method": "Compliant Spherical · Pi3X + 2D Gaussian Splatting (2DGS)",
+      "video": {
+        "src": "assets/video/compliant-spherical-phone.mp4",
+        "label": "Phone video"
+      },
+      "model": {
+        "src": "assets/3d/compliant-spherical-deviation.ply",
+        "label": "Compliant Spherical — C2M deviation",
+        "upVector": [
+          1,
+          0,
+          0
+        ],
+        "view": [
+          0.55,
+          0.3,
+          -1
+        ],
+        "color": "scalar",
+        "scalar": {
+          "field": "distance_percent_diagonal",
+          "label": "Deviation",
+          "legend": "C2M distance / reference diagonal",
+          "unit": "%",
+          "min": 0,
+          "max": 2
+        }
+      },
+      "metricsTitle": "Compliant Spherical: shape disagreement after global similarity alignment",
+      "metrics": [
+        [
+          "Reconstruction → STL: mean C2M",
+          "",
+          "0.88%"
+        ],
+        [
+          "Reconstruction → STL: 95th percentile",
+          "",
+          "4.15%"
+        ],
+        [
+          "STL → reconstruction: mean distance",
+          "",
+          "0.71%"
+        ],
+        [
+          "STL → reconstruction: 95th percentile",
+          "",
+          "2.13%"
+        ],
+        [
+          "F-score at 1% diagonal",
+          "",
+          "80.44%"
+        ],
+        [
+          "F-score at 2% diagonal",
+          "",
+          "93.23%"
+        ]
+      ],
+      "metricsNote": "Surface-area-weighted statistics, in percentages of the reference diagonal. 150,000 reconstructed-surface samples and 100,000 reference samples. Reverse distances expose missing geometry.",
+      "notesTitle": "Alignment and comparison files",
+      "notes": "A single global similarity transform (rotation, translation and uniform scale ×310.883) aligns the reconstruction to the STL. Scale error is removed by this fit: the results measure normalized shape disagreement, without validating millimeter accuracy. Reference units are unspecified. Differences can include physical pose or deflection relative to the CAD assembly, especially the handle, as well as reconstruction error. No per-part fitting is used. The color ramp spans 0–2% of the reference bounding-box diagonal; larger errors use its top color, while statistics retain full values. <br><br><a href=\"assets/comparison/compliant-spherical-comparison.html\">Full comparison report, both distance directions and alignment matrix</a>.<br><br><a href=\"assets/3d/compliant-spherical-deviation.ply\" download>Generated surface with C2M deviation</a> · <a href=\"assets/3d/compliant-spherical-completeness.ply\" download>Reference surface with reverse distance</a> · <a href=\"assets/comparison/compliant-spherical-reconstruction-aligned.ply\" download>Aligned reconstructed mesh</a> · <a href=\"assets/comparison/compliant-spherical-reference.stl\" download>Reference STL</a> · <a href=\"assets/comparison/compliant-spherical-comparison.json\" download>Full comparison data</a> · <a href=\"assets/comparison/compliant-spherical-alignment.json\" download>Global alignment matrix</a> · <a href=\"assets/comparison/compliant-spherical-cloudcompare.bin\" download>CloudCompare session</a>"
+    }
   ],
   // Full scene demo: one tab per scene. The video plays in the corner of the 3D view.
   scenes: [
@@ -400,6 +466,8 @@ select.btn { padding-right: 8px; background: var(--stage); }
 .contact-note { margin-top: 44px; font-size: 19px; line-height: 1.5; max-width: 34em; }
 @media (max-width: 760px) { .contact-grid { grid-template-columns: 1fr; gap: 24px; } }
 .footer { padding-block: 28px 40px; font-size: 14px; color: var(--steel); border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.obj-note a { color: var(--signal); }
+.obj-note a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -1118,7 +1186,8 @@ class Viewer {
       legend.innerHTML = cats.map(k => `<span class="legend-key"><span class="legend-swatch" style="background:${k.colour ? '#' + k.colour.getHexString(THREE.SRGBColorSpace) : '#D9DCD6'}"></span>${k.label}</span>`).join('');
     } else {
       const sorted = Float32Array.from(vals).sort();
-      const lo = 0, hi = sorted[Math.floor((n - 1) * .98)] || 1;   // top 2% share the top colour
+      const lo = Number.isFinite(sc.min) ? sc.min : 0;
+      const hi = Number.isFinite(sc.max) ? sc.max : (sorted[Math.floor((n - 1) * .98)] || 1);
       for (let i = 0; i < n; i++) { ramp((vals[i] - lo) / (hi - lo), c); out[i * 3] = c.r; out[i * 3 + 1] = c.g; out[i * 3 + 2] = c.b; }
       const unit = sc.unit ? ` ${sc.unit}` : '';
       legend.innerHTML = `<span class="legend-title"></span><span class="legend-min">${lo}</span><span class="legend-bar" aria-hidden="true"></span><span class="legend-max">${hi < 10 ? hi.toFixed(1) : Math.round(hi)}${unit}+</span>`;
@@ -1221,7 +1290,9 @@ function tabbedCase(kase, items, panel, onSelect, minTabs = 2) {
     if (next === undefined) return;
     e.preventDefault(); select((next + tabs.length) % tabs.length, true);
   });
-  select(0);
+  const requestedObject = panel.id === 'object-panel' ? new URLSearchParams(location.search).get('object') : null;
+  const initial = requestedObject ? items.findIndex(o => o.label.toLowerCase() === requestedObject.toLowerCase()) : 0;
+  select(Math.max(0, initial));
 }
 
 (function objectTabs() {

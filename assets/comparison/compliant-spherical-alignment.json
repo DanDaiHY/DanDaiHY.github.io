@@ -1,0 +1,63 @@
+{
+  "mode": "similarity",
+  "transform_direction": "reconstruction_coordinates_to_reference_coordinates",
+  "matrix_4x4": [
+    [
+      -116.29107603132695,
+      -265.32992862150326,
+      -112.8036697854202,
+      119.84250812695122
+    ],
+    [
+      -207.10411763733603,
+      -7.745040141774013,
+      231.72430195112673,
+      59.89679418739816
+    ],
+    [
+      -200.58046614017678,
+      161.82798470840712,
+      -173.8603844240522,
+      87.9733397456547
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "scale": 310.88302189710214,
+  "proper_rotation": [
+    [
+      -0.37406698931863075,
+      -0.8534719168720757,
+      -0.3628492450216744
+    ],
+    [
+      -0.6661802126520906,
+      -0.0249130367252333,
+      0.7453745802426747
+    ],
+    [
+      -0.6451959483543815,
+      0.5205430123552063,
+      -0.5592469584318359
+    ]
+  ],
+  "translation_reference_units": [
+    119.84250812695122,
+    59.89679418739816,
+    87.9733397456547
+  ],
+  "reference_units": "unspecified_reference_units",
+  "source_units": "unspecified_input_coordinates",
+  "global_scale_error_removed": true,
+  "per_part_or_nonrigid_fit": false,
+  "candidates": 25,
+  "icp_trim_fraction": 0.1,
+  "alignment_sample_nn_objective": 9.483786848258724,
+  "warning": "Automatic registration is approximate. Inspect comparison.png, especially for partial or symmetric reconstructions.",
+  "surface_icp_refinement_iterations_max": 32,
+  "surface_icp_trim_fraction": 0.05
+}
